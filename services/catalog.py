@@ -112,27 +112,43 @@ class Catalog:
         ).fetchall())
         return {r[0] for r in rows}
 
-    def pick(self, lang: str, count: int, guild_id: Optional[int]) -> List[Track]:
-        """Случайные треки языка lang, кроме последних проигранных на сервере."""
+    def pick(self, lang: str, count: int, guild_id: Optional[int],
+             source: Optional[str] = None) -> List[Track]:
+        """Случайные треки языка lang, кроме последних проигранных на сервере.
+
+        source: 'sc' — только SoundCloud, 'yt' — только YouTube, None — все."""
         exclude = self.recent_ids(guild_id) if guild_id is not None else set()
+        conds = ["lang=?"]
+        args: list = [lang]
+        if source == "yt":
+            conds.append("track_id LIKE 'yt:%'")
+        elif source == "sc":
+            conds.append("track_id NOT LIKE 'yt:%'")
+        where = " AND ".join(conds)
         if exclude:
             marks = ",".join("?" * len(exclude))
             rows = self._run(lambda con: con.execute(
                 f"SELECT track_id,title,artist,duration,page_url FROM tracks "
-                f"WHERE lang=? AND track_id NOT IN ({marks}) "
+                f"WHERE {where} AND track_id NOT IN ({marks}) "
                 f"ORDER BY RANDOM() LIMIT ?",
-                (lang, *exclude, count),
+                (*args, *exclude, count),
             ).fetchall())
         else:
             rows = self._run(lambda con: con.execute(
-                "SELECT track_id,title,artist,duration,page_url FROM tracks "
-                "WHERE lang=? ORDER BY RANDOM() LIMIT ?",
-                (lang, count),
+                f"SELECT track_id,title,artist,duration,page_url FROM tracks "
+                f"WHERE {where} ORDER BY RANDOM() LIMIT ?",
+                (*args, count),
             ).fetchall())
-        return [
-            Track(track_id=r[0], title=r[1], artist=r[2], duration=r[3], page_url=r[4])
-            for r in rows
-        ]
+        result = []
+        for r in rows:
+            track_id = r[0]
+            if track_id.startswith("yt:"):  # в базе храним с префиксом
+                src, tid = "yt", track_id[3:]
+            else:
+                src, tid = "sc", track_id
+            result.append(Track(track_id=tid, title=r[1], artist=r[2],
+                                duration=r[3], page_url=r[4], source=src))
+        return result
 
     def mark_played(self, guild_id: int, tracks: List[Track]) -> None:
         now = time.time()

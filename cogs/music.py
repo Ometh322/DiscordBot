@@ -198,6 +198,7 @@ class Music(commands.Cog):
     @app_commands.describe(
         count="Сколько треков добавить (1–10)",
         language="Язык: ru — искать «гачи…» (по умолчанию), ang — «gachi…»",
+        source="Источник: все (по умолчанию), soundcloud или youtube",
     )
     @app_commands.guild_only()
     async def gachi(
@@ -205,6 +206,7 @@ class Music(commands.Cog):
         interaction: discord.Interaction,
         count: app_commands.Range[int, 1, 10],
         language: Literal["ru", "ang"] = "ru",
+        source: Literal["все", "soundcloud", "youtube"] = "все",
     ):
         if not interaction.user.voice or not interaction.user.voice.channel:
             await interaction.response.send_message(
@@ -217,23 +219,29 @@ class Music(commands.Cog):
         player.text_channel = interaction.channel
         lang = "ru" if language == "ru" else "ang"
 
-        # 1) Быстрая выборка из локального каталога
+        # 1) Быстрая выборка из локального каталога (по источнику)
+        catalog_source = {"все": None, "soundcloud": "sc", "youtube": "yt"}[source]
         picked = await asyncio.to_thread(
-            self.catalog.pick, lang, count, interaction.guild_id
+            self.catalog.pick, lang, count, interaction.guild_id, catalog_source
         )
 
-        # 2) Если каталог дал мало — сеть: SoundCloud + YouTube параллельно
+        # 2) Если каталог дал мало — сеть. «все»: SC + YT параллельно,
+        #    один источник: два запроса на него
         last_error = None
         if len(picked) < count:
             pool = SEARCH_QUERIES[lang]
-            sc_q, yt_q = random.sample(pool, k=min(2, len(pool)))
             offset = random.choice(SEARCH_OFFSETS)
+            jobs = []
+            if source in ("все", "soundcloud"):
+                for q in random.sample(pool, k=1 if source == "все" else 2):
+                    jobs.append(
+                        asyncio.to_thread(self.sc.search, q, count=20, offset=offset)
+                    )
+            if source in ("все", "youtube"):
+                for q in random.sample(pool, k=1 if source == "все" else 2):
+                    jobs.append(asyncio.to_thread(self.sc.search_youtube, q, count=10))
 
-            results = await asyncio.gather(
-                asyncio.to_thread(self.sc.search, sc_q, count=20, offset=offset),
-                asyncio.to_thread(self.sc.search_youtube, yt_q, count=10),
-                return_exceptions=True,
-            )
+            results = await asyncio.gather(*jobs, return_exceptions=True)
             candidates, last_error = [], None
             for res in results:
                 if isinstance(res, BaseException):
@@ -248,20 +256,20 @@ class Music(commands.Cog):
             recent = await asyncio.to_thread(
                 self.catalog.recent_ids, interaction.guild_id
             )
-            already = {t.track_id for t in picked}
+            already = {t.full_id for t in picked}
             fresh = [
                 t for t in candidates
-                if t.track_id not in recent and t.track_id not in already
+                if t.full_id not in recent and t.full_id not in already
             ]
             if not fresh and candidates:  # всё играло — лучше повтор, чем пустота
-                fresh = [t for t in candidates if t.track_id not in already]
+                fresh = [t for t in candidates if t.full_id not in already]
             random.shuffle(fresh)
             picked.extend(fresh[: count - len(picked)])
 
         if not picked:
-            msg = f"❌ SoundCloud недоступен: {last_error}" if last_error \
+            msg = f"❌ Поиск недоступен: {last_error}" if last_error \
                 else "Не нашлось GACHI-треков, попробуй ещё раз 🤷"
-            await safe_followup(interaction,msg)
+            await safe_followup(interaction, msg)
             return
 
         # Подключаемся к каналу автора
@@ -281,7 +289,8 @@ class Music(commands.Cog):
         ]
         embed = discord.Embed(
             title=f"🎶 Добавлено: {len(picked)} "
-                  f"({'гачи' if language == 'ru' else 'gachi'})",
+                  f"({'гачи' if language == 'ru' else 'gachi'} · "
+                  f"{'SC+YT' if source == 'все' else source})",
             description="\n".join(lines),
         )
         gif = attach_random_gif(embed)
