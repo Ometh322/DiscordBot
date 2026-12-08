@@ -16,7 +16,12 @@ import discord
 import config
 from services.catalog import Catalog
 from services.gifs import attach_random_gif
-from services.soundcloud import SoundCloud, SoundCloudError, Track
+from services.soundcloud import (
+    SoundCloud,
+    SoundCloudError,
+    Track,
+    TrackUnavailable,
+)
 
 log = logging.getLogger(__name__)
 
