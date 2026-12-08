@@ -246,7 +246,9 @@ class Music(commands.Cog):
             for res in results:
                 if isinstance(res, BaseException):
                     last_error = res
+                    log.warning("Поиск (источник) не удался: %s", res)
                     continue
+                log.info("Источник вернул %d кандидатов", len(res))
                 candidates.extend(res)
 
             # Всё найденное — в каталог (он растёт сам)

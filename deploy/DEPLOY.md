@@ -171,7 +171,8 @@ NFQWS_OPT="
 "
 ```
 
-И создайте файл списка доменов, с которыми работает бот:
+И создайте файл списка доменов, с которыми работает бот (Discord +
+SoundCloud + **YouTube** — источник для `/gachi source:youtube` и `/play`):
 
 ```bash
 cat >/opt/zapret/ipset/zapret-hosts-bot.txt <<'EOF'
@@ -183,14 +184,29 @@ discord.media
 soundcloud.com
 sndcdn.com
 soundcloud.cloud
+youtube.com
+www.youtube.com
+googlevideo.com
+ytimg.com
+i.ytimg.com
 EOF
 ```
 
-SoundCloud с российских IP тоже блокируется (в логах бота это выглядит как
-`SSL handshake timed out` при поиске/запуске трека) — поэтому его домены
-в том же «мягком» списке. Если бот играет из каталога, но треки не
-стримятся — обход для `sndcdn.com`/`soundcloud.cloud` не работает,
-подбирайте для них стратегию отдельно.
+SoundCloud и YouTube с российских IP блокируются/дусятся — без их доменов
+в hostlist поиск `/gachi source:youtube` будет возвращать «ничего не
+нашлось», а в логах мелькнёт `Поиск (источник) не удался`. Диагностика
+одной командой, что именно доступно с этой машины (внутри контейнера):
+
+```bash
+sudo docker compose exec bot python scripts/check_network.py
+```
+
+Он напечатает статус поиска и получения потока для SoundCloud и YouTube
+по отдельности. Если какой-то FAIL — прогоните `/opt/zapret/blockcheck.sh`
+по `soundcloud.com` или `www.youtube.com` (TLS 1.2, без `disorder`/`dup`/
+`oob` в рабочем варианте) и пропишите подходящую стратегию в первый блок
+`NFQWS_OPT`. Помни: YouTube трафик большой — если strategy работает только
+частично, потоки будут рваться.
 
 **Docker + zapret: только host-сеть.** `docker-compose.yml` уже использует
 `network_mode: host`. Стратегии blockcheck подбираются для трафика хоста;
