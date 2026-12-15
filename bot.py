@@ -39,6 +39,14 @@ class GachiBot(commands.Bot):
         await self.load_extension("cogs.gifs")
         await self.load_extension("cogs.fun")
         await self.tree.sync()
+
+        # паспорт версии кода: параметры /gachi в логе = что реально залито
+        gachi = next((c for c in self.tree.get_commands() if c.name == "gachi"), None)
+        if gachi is not None:
+            log.info(
+                "Параметры /gachi: %s",
+                [p.name for p in getattr(gachi, "parameters", [])],
+            )
         log.info("Слэш-команды синхронизированы")
 
 

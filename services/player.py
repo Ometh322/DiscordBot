@@ -61,6 +61,7 @@ class GuildPlayer:
         self._idle_task: Optional[asyncio.Task] = None
         self._suppress_next = False  # приветствие останавливает трек без смены очереди
         self._play_retries = 0       # повторы запуска при переподключении голоса
+        self._play_lock: Optional[asyncio.Lock] = None  # сериализация play_next
         # учёт позиции текущего трека для возобновления после приветствия
         self._track_started: Optional[float] = None  # monotonic
         self._paused_total: float = 0.0
@@ -170,8 +171,17 @@ class GuildPlayer:
     # ---- внутреннее ----
 
     async def play_next(self, announce: bool = True) -> None:
-        """Берёт следующий трек из очереди и запускает. announce=False — первый
-        трек, запущенный командой, которая сама отвечает пользователю."""
+        """Берёт следующий трек из очереди и запускает.
+
+        Сериализуется локом: ретраи при переподключении голоса, возобновление
+        после приветствия и enqueue могут прийти одновременно — без лока они
+        гоняются за один VoiceClient («Already playing audio»)."""
+        if self._play_lock is None:
+            self._play_lock = asyncio.Lock()
+        async with self._play_lock:
+            await self._play_next_locked(announce)
+
+    async def _play_next_locked(self, announce: bool) -> None:
         self._cancel_idle()
 
         if self.current is not None:  # сыгравшее — в историю для «назад»
@@ -221,7 +231,16 @@ class GuildPlayer:
 
             try:
                 vc.play(source, after=_after)
-            except discord.ClientException:
+            except discord.ClientException as e:
+                msg = str(e)
+                if "Already playing" in msg:
+                    # кто-то уже запустил звук (гонка с приветствием/ретраем):
+                    # трек не сжигаем и не конкурируем — вернём в голову
+                    self.queue.insert(0, track)
+                    self._resume_offset = offset
+                    self.current = None
+                    log.warning("Already playing — трек %s вернулся в очередь", track.full_id)
+                    return
                 # голос переподключается (4006 и т.п.) — трек НЕ сжигаем:
                 # вернём его в голову очереди с той же позицией и подождём
                 self._play_retries += 1
