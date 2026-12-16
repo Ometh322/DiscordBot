@@ -16,6 +16,7 @@ import discord
 import config
 from services.catalog import Catalog
 from services.gifs import attach_random_gif
+from services.interactions import safe_defer, safe_edit, safe_respond
 from services.soundcloud import (
     SoundCloud,
     SoundCloudError,
@@ -340,12 +341,12 @@ class PlayerControls(discord.ui.View):
         user_v = interaction.user.voice
         bot_v = self.player.voice
         if not user_v or not user_v.channel:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Зайди в голосовой канал, чтобы управлять плеером 🎧", ephemeral=True
             )
             return False
         if bot_v and user_v.channel != bot_v.channel:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 f"Ты в другом канале — плеер управляется из {bot_v.channel.mention}",
                 ephemeral=True,
             )
@@ -356,9 +357,9 @@ class PlayerControls(discord.ui.View):
     async def prev_button(self, interaction: discord.Interaction,
                           button: discord.ui.Button):
         if await self.player.prev():
-            await interaction.response.defer()
+            await safe_defer(interaction)
         else:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Предыдущего трека нет.", ephemeral=True
             )
 
@@ -367,7 +368,7 @@ class PlayerControls(discord.ui.View):
                            button: discord.ui.Button):
         vc = self.player.voice
         if not vc or not (vc.is_playing() or vc.is_paused()):
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Сейчас ничего не играет.", ephemeral=True
             )
             return
@@ -377,15 +378,15 @@ class PlayerControls(discord.ui.View):
         else:
             self.player.pause_music()
             button.emoji = "▶️"
-        await interaction.response.edit_message(view=self)
+        await safe_edit(interaction, view=self)
 
     @discord.ui.button(emoji="⏭️", style=discord.ButtonStyle.secondary)
     async def skip_button(self, interaction: discord.Interaction,
                           button: discord.ui.Button):
         if await self.player.skip():
-            await interaction.response.defer()
+            await safe_defer(interaction)
         else:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Нечего пропускать.", ephemeral=True
             )
 
@@ -394,12 +395,12 @@ class PlayerControls(discord.ui.View):
                              button: discord.ui.Button):
         track = self.player.current
         if not track:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Сейчас ничего не играет.", ephemeral=True
             )
             return
         if not self.player.catalog:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Одобрения недоступны.", ephemeral=True
             )
             return
@@ -408,11 +409,11 @@ class PlayerControls(discord.ui.View):
             interaction.guild_id, track.full_id, interaction.user.id,
         )
         if ok:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "♂ Одобрено! Трек пошёл в чарт.", ephemeral=True
             )
         else:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Ты уже одобрял этот трек ♂", ephemeral=True
             )
 
@@ -420,7 +421,7 @@ class PlayerControls(discord.ui.View):
     async def stop_button(self, interaction: discord.Interaction,
                           button: discord.ui.Button):
         self.player.stop()
-        await interaction.response.edit_message(view=None)
+        await safe_edit(interaction, view=None)
 
 
 class PlayerManager:

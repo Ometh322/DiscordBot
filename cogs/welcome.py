@@ -27,7 +27,7 @@ from discord import app_commands
 from discord.ext import commands
 
 import config
-from services.interactions import safe_defer, safe_followup
+from services.interactions import safe_defer, safe_edit, safe_followup, safe_respond
 from services.player import GuildPlayer
 
 log = logging.getLogger(__name__)
@@ -217,7 +217,7 @@ class Welcome(commands.Cog):
     @app_commands.guild_only()
     async def hello(self, interaction: discord.Interaction):
         if not interaction.user.voice or not interaction.user.voice.channel:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Зайди в голосовой канал 🎧", ephemeral=True
             )
             return
@@ -228,14 +228,14 @@ class Welcome(commands.Cog):
             or random_any_sound()
         )
         if sound is None:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "В папке data/sounds ещё нет аудиофайлов.", ephemeral=True
             )
             return
         if not self._cooldown_ok(
             interaction.user.id, self._hello_cd, HELLO_COOLDOWN_SECONDS
         ):
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Слишком часто — подожди пару секунд ⏳", ephemeral=True
             )
             return
@@ -244,11 +244,11 @@ class Welcome(commands.Cog):
             interaction.user.voice.channel, sound
         )
         if played is None:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Не смог (бот занят в другом канале).", ephemeral=True
             )
         else:
-            await interaction.response.send_message(f"🔊 {played.stem}")
+            await safe_respond(interaction, f"🔊 {played.stem}")
 
     # ---- /sound: загрузка ----
 
@@ -261,12 +261,12 @@ class Welcome(commands.Cog):
     async def sound(self, interaction: discord.Interaction, file: discord.Attachment):
         ext = Path(file.filename).suffix.lower()
         if ext not in SOUND_EXTENSIONS:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Поддерживаю только: " + ", ".join(SOUND_EXTENSIONS), ephemeral=True
             )
             return
         if file.size > MAX_SOUND_BYTES:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Файл больше 10 МБ — обрежь или сожми его.", ephemeral=True
             )
             return
@@ -276,7 +276,7 @@ class Welcome(commands.Cog):
         name = _safe_stem(Path(file.filename).stem) + ext
         exists = (config.SOUNDS_DIR / name).is_file()
         if not exists and len(files) >= MAX_SOUND_FILES:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 f"В папке уже {len(files)} звуков — почисть лишние.", ephemeral=True
             )
             return
@@ -311,7 +311,7 @@ class Welcome(commands.Cog):
     async def sounds(self, interaction: discord.Interaction):
         files = _sound_files()
         if not files:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Папка звуков пуста — загрузи первый через /sound."
             )
             return
@@ -327,7 +327,7 @@ class Welcome(commands.Cog):
         embed.set_footer(
             text="welcome_<ник|id>… — личные приветствия; random… — для /hello и рулетки"
         )
-        await interaction.response.send_message(embed=embed)
+        await safe_respond(interaction, embed=embed)
 
 
 async def setup(bot):

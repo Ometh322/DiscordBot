@@ -27,6 +27,30 @@ async def safe_defer(interaction: discord.Interaction, **kwargs) -> bool:
         return False
 
 
+async def safe_respond(interaction: discord.Interaction, *args, **kwargs) -> None:
+    """Первый ответ на interaction без падений: кнопки на старых панелях и
+    команды в медленном канале дают 404 Unknown interaction — тогда пробуем
+    followup (его токен живёт дольше), а не сдох — молча."""
+    try:
+        await interaction.response.send_message(*args, **kwargs)
+        return
+    except (discord.NotFound, discord.HTTPException) as e:
+        log.warning("response.send_message не прошёл: %s", e)
+    try:
+        await interaction.followup.send(*args, **kwargs)
+    except (discord.NotFound, discord.HTTPException) as e:
+        log.warning("followup.send тоже не прошёл (interaction просрочен): %s", e)
+
+
+async def safe_edit(interaction: discord.Interaction, **kwargs) -> None:
+    """edit_message() без падений — кнопки pause/stop редактируют сообщение,
+    которое может быть уже несинхронно."""
+    try:
+        await interaction.response.edit_message(**kwargs)
+    except (discord.NotFound, discord.HTTPException) as e:
+        log.warning("edit_message не прошёл (interaction просрочен): %s", e)
+
+
 async def safe_followup(interaction: discord.Interaction, *args, **kwargs) -> None:
     """followup.send() без падения — команда продолжает работать молча."""
     try:

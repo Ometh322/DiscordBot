@@ -11,7 +11,7 @@ from discord.ext import commands, tasks
 
 from services.catalog import Catalog
 from services.gifs import attach_random_gif
-from services.interactions import safe_defer, safe_followup
+from services.interactions import safe_defer, safe_edit, safe_followup, safe_respond
 from services.player import PlayerControls, PlayerManager, fmt_duration
 from services.soundcloud import (
     SEARCH_QUERIES,
@@ -126,7 +126,7 @@ class Music(commands.Cog):
     @app_commands.guild_only()
     async def play(self, interaction: discord.Interaction, query: str):
         if not interaction.user.voice or not interaction.user.voice.channel:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Зайди в голосовой канал — я подключусь к тебе 🎧", ephemeral=True
             )
             return
@@ -209,7 +209,7 @@ class Music(commands.Cog):
         source: Literal["все", "soundcloud", "youtube"] = "все",
     ):
         if not interaction.user.voice or not interaction.user.voice.channel:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Зайди в голосовой канал — я подключусь к тебе 🎧", ephemeral=True
             )
             return
@@ -312,13 +312,13 @@ class Music(commands.Cog):
         player = self.players.get(interaction.guild)
         vc = interaction.guild.voice_client
         if not (vc and (vc.is_playing() or vc.is_paused())):
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Сейчас ничего не играет.", ephemeral=True
             )
             return
         title = player.current.title if player.current else "?"
         await player.skip()
-        await interaction.response.send_message(f"⏭ Пропустил: **{title}**")
+        await safe_respond(interaction, f"⏭ Пропустил: **{title}**")
 
     # ---- /stop ----
 
@@ -328,7 +328,7 @@ class Music(commands.Cog):
         player = self.players.get(interaction.guild)
         cleared = player.stop()
         note = f" (из очереди убрал {cleared})" if cleared else ""
-        await interaction.response.send_message(f"⏹ Остановлено{note}.")
+        await safe_respond(interaction, f"⏹ Остановлено{note}.")
 
     # ---- /queue ----
 
@@ -337,7 +337,7 @@ class Music(commands.Cog):
     async def queue_cmd(self, interaction: discord.Interaction):
         player = self.players.get(interaction.guild)
         if not player.current and not player.queue:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Очередь пуста. Добавь что-нибудь через /gachi 🎵"
             )
             return
@@ -354,7 +354,7 @@ class Music(commands.Cog):
             lines.append(f"…и ещё {len(player.queue) - 10}")
 
         embed = discord.Embed(title="🎼 Очередь", description="\n".join(lines))
-        await interaction.response.send_message(embed=embed)
+        await safe_respond(interaction, embed=embed)
 
     # ---- /top ----
 
@@ -395,7 +395,7 @@ class Music(commands.Cog):
             inline=False,
         )
         embed.set_footer(text="♂ — кнопка одобрения под «Сейчас играет»")
-        await interaction.response.send_message(embed=embed)
+        await safe_respond(interaction, embed=embed)
 
     # ---- /leave ----
 
@@ -403,12 +403,12 @@ class Music(commands.Cog):
     @app_commands.guild_only()
     async def leave(self, interaction: discord.Interaction):
         if not interaction.guild.voice_client:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Меня нет в голосовом канале.", ephemeral=True
             )
             return
         await self.players.get(interaction.guild).disconnect()
-        await interaction.response.send_message("👋 Вышел из канала.")
+        await safe_respond(interaction, "👋 Вышел из канала.")
 
 
 async def setup(bot):

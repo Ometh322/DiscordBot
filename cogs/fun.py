@@ -16,7 +16,7 @@ from discord import app_commands
 from discord.ext import commands
 
 from services.gifs import attach_random_gif
-from services.interactions import safe_defer, safe_followup
+from services.interactions import safe_defer, safe_edit, safe_followup, safe_respond
 
 log = logging.getLogger(__name__)
 
@@ -45,7 +45,7 @@ class Fun(commands.Cog):
     @app_commands.guild_only()
     async def roulette(self, interaction: discord.Interaction):
         if not interaction.user.voice or not interaction.user.voice.channel:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Зайди в голосовой канал — рулетка честная только в бою 🎲",
                 ephemeral=True,
             )

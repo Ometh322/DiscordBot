@@ -15,7 +15,7 @@ from services.gifs import (
     _url_safe_name,
     gif_files,
 )
-from services.interactions import safe_defer, safe_followup
+from services.interactions import safe_defer, safe_edit, safe_followup, safe_respond
 
 log = logging.getLogger(__name__)
 
@@ -33,12 +33,12 @@ class Gifs(commands.Cog):
     async def gif(self, interaction: discord.Interaction, file: discord.Attachment):
         ext = Path(file.filename).suffix.lower()
         if ext not in GIF_EXTENSIONS:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Поддерживаю только: " + ", ".join(GIF_EXTENSIONS), ephemeral=True
             )
             return
         if file.size > MAX_GIF_BYTES:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Файл больше 32 МБ — сожми гифку.", ephemeral=True
             )
             return
@@ -48,7 +48,7 @@ class Gifs(commands.Cog):
         name = _url_safe_name(file.filename)
         exists = (config.GIFS_DIR / name).is_file()
         if not exists and len(files) >= MAX_GIF_FILES:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 f"В папке уже {len(files)} гифок — почисть лишние.", ephemeral=True
             )
             return
@@ -75,7 +75,7 @@ class Gifs(commands.Cog):
     async def gifs(self, interaction: discord.Interaction):
         files = gif_files()
         if not files:
-            await interaction.response.send_message(
+            await safe_respond(interaction, 
                 "Папка гифок пуста — загрузи первую через /gif."
             )
             return
@@ -88,7 +88,7 @@ class Gifs(commands.Cog):
             title=f"🖼 Гифки: {len(files)} ({total_mb:.1f} МБ)",
             description="\n".join(lines),
         )
-        await interaction.response.send_message(embed=embed)
+        await safe_respond(interaction, embed=embed)
 
 
 async def setup(bot):
