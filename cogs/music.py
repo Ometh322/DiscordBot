@@ -111,8 +111,14 @@ class Music(commands.Cog):
                     "подойди туда или попроси /leave."
                 )
                 return False
-        except discord.ClientException:
-            log.exception("Подключение к %s", channel)
+        except (discord.ClientException, TimeoutError) as e:
+            # TimeoutError — голосовой шлюз не ответил за отведённое время
+            # (нестабильный канал до Discord, напр. через DPI-обход)
+            log.exception("Подключение к %s: %s", channel, e)
+            await safe_followup(interaction,
+                "❌ Голосовой шлюз не ответил — не смог подключиться. "
+                "Попробуй ещё раз через минуту."
+            )
             return False
         return True
 
@@ -447,6 +453,7 @@ class Music(commands.Cog):
 
         await safe_defer(interaction)
         if not await self._connect_to_author(interaction):
+            player.radio = False  # не зашли в канал — радио «висеть включённым» не должно
             return
 
         playing = vc and (vc.is_playing() or vc.is_paused())
