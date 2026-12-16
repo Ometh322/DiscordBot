@@ -62,6 +62,7 @@ class GuildPlayer:
         self._idle_task: Optional[asyncio.Task] = None
         self._suppress_next = False  # приветствие останавливает трек без смены очереди
         self._play_retries = 0       # повторы запуска при переподключении голоса
+        self._error_retry = False    # одна повторная попытка при ошибке потока
         self._play_lock: Optional[asyncio.Lock] = None  # сериализация play_next
         # учёт позиции текущего трека для возобновления после приветствия
         self._track_started: Optional[float] = None  # monotonic
@@ -227,6 +228,14 @@ class GuildPlayer:
                     # трек остановлен приветствием — очередь не двигаем
                     self._suppress_next = False
                     return
+                if error and self.current is not None and not self._error_retry:
+                    # 503/403/обрыв потока: одна повторная попытка с новой ссылкой
+                    self._error_retry = True
+                    self.queue.insert(0, self.current)
+                    self._resume_offset = 0.0  # позиция после ошибки неизвестна
+                    self.current = None
+                    log.warning("Повторная попытка трека %s (свежая ссылка)",
+                                self.queue[0].full_id)
                 # after() вызывается из потока аудио — переносим в цикл бота
                 asyncio.run_coroutine_threadsafe(self.play_next(), self.bot.loop)
 
@@ -260,6 +269,7 @@ class GuildPlayer:
                 self._play_retries = 0
                 continue
             self._play_retries = 0
+            self._error_retry = False  # трек стартовал — право на повтор истекло
 
             # трек стартовал — начинаем учёт позиции
             self._track_started = time.monotonic()
