@@ -112,6 +112,16 @@ class Catalog:
         ).fetchall())
         return {r[0] for r in rows}
 
+    @staticmethod
+    def _row_to_track(r) -> Track:
+        track_id = r[0]
+        if track_id.startswith("yt:"):  # в базе храним с префиксом
+            src, tid = "yt", track_id[3:]
+        else:
+            src, tid = "sc", track_id
+        return Track(track_id=tid, title=r[1], artist=r[2],
+                     duration=r[3], page_url=r[4], source=src)
+
     def pick(self, lang: str, count: int, guild_id: Optional[int],
              source: Optional[str] = None) -> List[Track]:
         """Случайные треки языка lang, кроме последних проигранных на сервере.
@@ -139,16 +149,31 @@ class Catalog:
                 f"WHERE {where} ORDER BY RANDOM() LIMIT ?",
                 (*args, count),
             ).fetchall())
-        result = []
-        for r in rows:
-            track_id = r[0]
-            if track_id.startswith("yt:"):  # в базе храним с префиксом
-                src, tid = "yt", track_id[3:]
-            else:
-                src, tid = "sc", track_id
-            result.append(Track(track_id=tid, title=r[1], artist=r[2],
-                                duration=r[3], page_url=r[4], source=src))
-        return result
+        return [self._row_to_track(r) for r in rows]
+
+    def pick_liked(self, guild_id: int, count: int) -> List[Track]:
+        """Случайные одобренные (♂) треки сервера; недавние исключаются,
+        а если исключено всё — повторяем лучше, чем молчим."""
+        base = (
+            "SELECT t.track_id,t.title,t.artist,t.duration,t.page_url "
+            "FROM approvals a JOIN tracks t ON t.track_id = a.track_id "
+            "WHERE a.guild_id=? "
+        )
+        exclude = self.recent_ids(guild_id)
+        rows = []
+        if exclude:
+            marks = ",".join("?" * len(exclude))
+            rows = self._run(lambda con: con.execute(
+                f"{base}AND a.track_id NOT IN ({marks}) "
+                f"ORDER BY RANDOM() LIMIT ?",
+                (guild_id, *exclude, count),
+            ).fetchall())
+        if not rows:  # ничего не исключено или всё недавно играло
+            rows = self._run(lambda con: con.execute(
+                f"{base}ORDER BY RANDOM() LIMIT ?",
+                (guild_id, count),
+            ).fetchall())
+        return [self._row_to_track(r) for r in rows]
 
     def mark_played(self, guild_id: int, tracks: List[Track]) -> None:
         now = time.time()

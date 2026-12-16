@@ -356,6 +356,63 @@ class Music(commands.Cog):
         embed = discord.Embed(title="🎼 Очередь", description="\n".join(lines))
         await safe_respond(interaction, embed=embed)
 
+    # ---- /liked ----
+
+    @app_commands.command(
+        name="liked",
+        description="Случайные одобренные ♂ треки сервера",
+    )
+    @app_commands.describe(count="Сколько треков добавить (1–10)")
+    @app_commands.guild_only()
+    async def liked(self, interaction: discord.Interaction,
+                    count: app_commands.Range[int, 1, 10] = 3):
+        if not interaction.user.voice or not interaction.user.voice.channel:
+            await interaction.response.send_message(
+                "Зайди в голосовой канал — я подключусь к тебе 🎧", ephemeral=True
+            )
+            return
+
+        await safe_defer(interaction)
+        player = self.players.get(interaction.guild)
+        player.text_channel = interaction.channel
+
+        picked = await asyncio.to_thread(
+            self.catalog.pick_liked, interaction.guild_id, count
+        )
+        if not picked:
+            await safe_followup(interaction,
+                "На сервере ещё нет ♂-одобрений — жми ♂ под «Сейчас играет», "
+                "и они появятся здесь."
+            )
+            return
+
+        if not await self._connect_to_author(interaction):
+            return
+
+        await asyncio.to_thread(self.catalog.mark_played, interaction.guild_id, picked)
+        await asyncio.to_thread(
+            self.catalog.add_request, interaction.guild_id, interaction.user.id, picked
+        )
+        for t in picked:
+            await player.enqueue(t)
+
+        lines = [
+            f"{i}. **{t.title}** — {t.artist} ({fmt_duration(t.duration)})"
+            for i, t in enumerate(picked, start=1)
+        ]
+        embed = discord.Embed(
+            title=f"♂ Одобренное: {len(picked)}",
+            description="\n".join(lines),
+        )
+        gif = attach_random_gif(embed)
+        extra = {"file": gif} if gif else {}
+        await safe_followup(interaction,
+            "▶ Первый уже играет" if len(picked) > 1 else "▶ Играю",
+            embed=embed,
+            view=PlayerControls(player),
+            **extra,
+        )
+
     # ---- /top ----
 
     @app_commands.command(
