@@ -64,6 +64,8 @@ class GuildPlayer:
         self._play_retries = 0       # повторы запуска при переподключении голоса
         self._error_retry = False    # одна повторная попытка при ошибке потока
         self._play_lock: Optional[asyncio.Lock] = None  # сериализация play_next
+        self.radio = False           # автодиджей: очередь пустеет — сами ставим трек
+        self.radio_lang: Optional[str] = None  # 'ru'/'ang'/None = все
         # учёт позиции текущего трека для возобновления после приветствия
         self._track_started: Optional[float] = None  # monotonic
         self._paused_total: float = 0.0
@@ -156,6 +158,7 @@ class GuildPlayer:
         cleared = len(self.queue)
         self.queue.clear()
         self.current = None
+        self.radio = False  # явный стоп гасит и радио
         self._cancel_idle()
         vc = self.voice
         if vc and (vc.is_playing() or vc.is_paused()):
@@ -165,6 +168,7 @@ class GuildPlayer:
     async def disconnect(self) -> None:
         self.queue.clear()
         self.current = None
+        self.radio = False
         self._cancel_idle()
         vc = self.voice
         if vc:
@@ -189,7 +193,38 @@ class GuildPlayer:
         if self.current is not None:  # сыгравшее — в историю для «назад»
             self.played.append(self.current)
 
-        while self.queue:
+        radio_picks = 0  # защита от бесконечного цикла на битом каталоге
+        while True:
+            if not self.queue and self.radio and self.catalog is not None \
+                    and radio_picks < 5:
+                # радио: очередь пустеет — сам подкидываем случайный трек
+                radio_picks += 1
+                try:
+                    tracks = await asyncio.to_thread(
+                        self.catalog.pick, self.radio_lang, 1, self.guild.id
+                    )
+                except Exception:
+                    log.exception("Радио: выборка из каталога не удалась")
+                    tracks = []
+                if tracks:
+                    self.queue.append(tracks[0])
+                    await asyncio.to_thread(
+                        self.catalog.mark_played, self.guild.id, tracks
+                    )
+                else:
+                    await self._notify("📻 Каталог кончился, радио приостановлено.")
+                    self.radio = False
+                    break
+
+            if not self.queue:
+                if radio_picks >= 5 and self.radio:
+                    # 5 подборов подряд не сыграли — каталог забит мёртвыми треками
+                    self.radio = False
+                    await self._notify(
+                        "📻 Радио приостановлено: треки каталога недоступны."
+                    )
+                break
+
             vc = self.voice
             if vc is None:
                 self.queue.clear()

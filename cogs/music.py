@@ -343,6 +343,11 @@ class Music(commands.Cog):
             return
 
         lines = []
+        if player.radio:
+            lang = {"ru": "гачи-ru", "ang": "gachi-ang", None: "все языки"}.get(
+                player.radio_lang, "все языки"
+            )
+            lines.append(f"📻 **Радио включено** ({lang}) — очередь не пустеет")
         if player.current:
             lines.append(
                 f"▶ **{player.current.title}** — {player.current.artist} "
@@ -412,6 +417,44 @@ class Music(commands.Cog):
             view=PlayerControls(player),
             **extra,
         )
+
+    # ---- /radio ----
+
+    @app_commands.command(
+        name="radio",
+        description="Радио: когда очередь пустеет, бот сам ставит случайный трек",
+    )
+    @app_commands.describe(mode="выкл — выключить; иначе язык потока (по умолчанию все)")
+    @app_commands.guild_only()
+    async def radio(self, interaction: discord.Interaction,
+                    mode: Literal["все", "ru", "ang", "выкл"] = "все"):
+        player = self.players.get(interaction.guild)
+        vc = interaction.guild.voice_client
+
+        if mode == "выкл":
+            player.radio = False
+            await interaction.response.send_message("📻 Радио выключено.")
+            return
+
+        if not interaction.user.voice or not interaction.user.voice.channel:
+            await interaction.response.send_message(
+                "Зайди в голосовой канал — я подключусь к тебе 🎧", ephemeral=True
+            )
+            return
+
+        player.radio = True
+        player.radio_lang = None if mode == "все" else mode
+
+        await safe_defer(interaction)
+        if not await self._connect_to_author(interaction):
+            return
+
+        playing = vc and (vc.is_playing() or vc.is_paused())
+        label = {"все": "все языки", "ru": "только гачи-ru", "ang": "только gachi-ang"}[mode]
+        if not playing:
+            # очередь пуста и радио включено — play_next сам подберёт трек
+            await player.play_next(announce=False)
+        await safe_followup(interaction, f"📻 Радио включено: {label}.")
 
     # ---- /top ----
 

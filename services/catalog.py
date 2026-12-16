@@ -122,19 +122,23 @@ class Catalog:
         return Track(track_id=tid, title=r[1], artist=r[2],
                      duration=r[3], page_url=r[4], source=src)
 
-    def pick(self, lang: str, count: int, guild_id: Optional[int],
+    def pick(self, lang: Optional[str], count: int, guild_id: Optional[int],
              source: Optional[str] = None) -> List[Track]:
-        """Случайные треки языка lang, кроме последних проигранных на сервере.
+        """Случайные треки кроме последних проигранных на сервере.
 
+        lang: 'ru'/'ang' или None (оба языка).
         source: 'sc' — только SoundCloud, 'yt' — только YouTube, None — все."""
         exclude = self.recent_ids(guild_id) if guild_id is not None else set()
-        conds = ["lang=?"]
-        args: list = [lang]
+        conds = []
+        args: list = []
+        if lang:
+            conds.append("lang=?")
+            args.append(lang)
         if source == "yt":
             conds.append("track_id LIKE 'yt:%'")
         elif source == "sc":
             conds.append("track_id NOT LIKE 'yt:%'")
-        where = " AND ".join(conds)
+        where = " AND ".join(conds) if conds else "1=1"
         if exclude:
             marks = ",".join("?" * len(exclude))
             rows = self._run(lambda con: con.execute(
