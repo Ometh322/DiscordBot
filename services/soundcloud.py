@@ -7,10 +7,11 @@ asyncio.to_thread.
 """
 
 import logging
+import os
 import random
 import re
 from dataclasses import dataclass
-from typing import List
+from typing import List, Optional
 
 import yt_dlp
 
@@ -46,6 +47,18 @@ YDL_SEARCH_OPTS = {**YDL_OPTS, "extract_flat": "in_playlist"}
 
 # ytsearch не умеет offset — берём страницу побольше и режем случайное окно
 YT_SEARCH_PAGE = 40
+
+# YouTube player client (через .env YTDLP_PLAYER_CLIENT, напр. "tv,web_safari").
+# Датацентровые IP часто ловят 403 на дефолтных клиентах — client можно поменять.
+PLAYER_CLIENT = [c.strip() for c in os.getenv("YTDLP_PLAYER_CLIENT", "").split(",")
+                 if c.strip()]
+
+
+def _ydl_opts_stream() -> dict:
+    opts = {**YDL_OPTS, "format": "bestaudio/best"}
+    if PLAYER_CLIENT:
+        opts["extractor_args"] = {"youtube": {"player_client": PLAYER_CLIENT}}
+    return opts
 
 
 class SoundCloudError(Exception):
@@ -166,12 +179,17 @@ class SoundCloud:
         if not track.page_url:
             raise TrackUnavailable(f"нет ссылки на трек ({track.name})")
         try:
-            with yt_dlp.YoutubeDL({**YDL_OPTS, "format": "bestaudio/best"}) as ydl:
+            with yt_dlp.YoutubeDL(_ydl_opts_stream()) as ydl:
                 info = ydl.extract_info(track.page_url, download=False)
         except yt_dlp.utils.DownloadError as e:
             msg = str(e)
-            if "403" in msg or "404" in msg or "unavailable" in msg.lower():
+            low = msg.lower()
+            if "403" in msg or "404" in msg or "unavailable" in low:
                 raise TrackUnavailable(f"трек недоступен ({track.name})") from e
+            if "sign in" in low:  # age-gate / bot-check: без кук не обойти
+                raise TrackUnavailable(
+                    f"трек требует входа в Google ({track.name})"
+                ) from e
             raise ScUnavailable(f"источник недоступен ({msg[:120]})") from e
 
         url = (info or {}).get("url")

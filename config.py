@@ -31,6 +31,11 @@ if not FFMPEG_PATH:
 # фильтром FFmpeg с лимитером — без жёсткого цифрового перегруза
 WELCOME_VOLUME = min(30.0, max(0.1, float(os.getenv("WELCOME_VOLUME", "10.0"))))
 
+# YouTube player client для yt-dlp (через запятую, напр. "tv,web_safari").
+# Датацентровые IP часто ловят 403 на потоках дефолтных клиентов —
+# поменяв клиент, можно вылечить. Пусто = дефолт yt-dlp.
+YTDLP_PLAYER_CLIENT = os.getenv("YTDLP_PLAYER_CLIENT", "").strip()
+
 
 SOUNDS_README = """\
 Звуки (data/sounds)

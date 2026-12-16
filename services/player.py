@@ -244,13 +244,19 @@ class GuildPlayer:
                     before_options=before,
                 )
             except TrackUnavailable as e:
+                if self.catalog is not None:
+                    # age-gate/удалён/нет потока: копим неудачу, после 2-й
+                    # трек перестаёт выбираться из каталога
+                    await asyncio.to_thread(self.catalog.mark_fail, track.full_id)
                 await self._notify(f"⚠️ Пропускаю: {e}")
                 continue
             except SoundCloudError as e:
-                await self._notify(f"⚠️ SoundCloud недоступен, пропускаю трек: {e}")
+                await self._notify(f"⚠️ Источник недоступен, пропускаю трек: {e}")
                 continue
             except Exception:
                 log.exception("Ошибка подготовки трека %s", track.full_id)
+                if self.catalog is not None:
+                    await asyncio.to_thread(self.catalog.mark_fail, track.full_id)
                 await self._notify("⚠️ Неожиданная ошибка, пропускаю трек.")
                 continue
 
@@ -263,14 +269,20 @@ class GuildPlayer:
                     # трек остановлен приветствием — очередь не двигаем
                     self._suppress_next = False
                     return
-                if error and self.current is not None and not self._error_retry:
-                    # 503/403/обрыв потока: одна повторная попытка с новой ссылкой
-                    self._error_retry = True
-                    self.queue.insert(0, self.current)
-                    self._resume_offset = 0.0  # позиция после ошибки неизвестна
-                    self.current = None
-                    log.warning("Повторная попытка трека %s (свежая ссылка)",
-                                self.queue[0].full_id)
+                if error and self.current is not None:
+                    if not self._error_retry:
+                        # 503/403/обрыв потока: одна повторная попытка с новой ссылкой
+                        self._error_retry = True
+                        self.queue.insert(0, self.current)
+                        self._resume_offset = 0.0  # позиция после ошибки неизвестна
+                        self.current = None
+                        log.warning("Повторная попытка трека %s (свежая ссылка)",
+                                    self.queue[0].full_id)
+                    else:
+                        # повтор тоже не удался — копим неудачу в каталоге
+                        if self.catalog is not None:
+                            self.catalog.mark_fail(self.current.full_id)
+                        self.current = None
                 # after() вызывается из потока аудио — переносим в цикл бота
                 asyncio.run_coroutine_threadsafe(self.play_next(), self.bot.loop)
 
